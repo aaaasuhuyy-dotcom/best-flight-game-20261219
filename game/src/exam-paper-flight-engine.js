@@ -38,6 +38,7 @@ export function createFlight(seed = 1) {
     screenSinceT: 0,           // state.t when the current screen began (transitions)
     bannerAge: 99,             // seconds since the banner appeared (pop-in)
     ringFlash: null,           // {letter,x,y,z,r,age} expanding flash on a correct answer
+    gustCue: null,             // {kind:'enter'|'exit',age} fan-gust boundary cue
     scraps: [],                // particles {x,y,z,vx,vy,vz,life,rot,kind: paper|wind|spark}
   };
 }
@@ -137,7 +138,16 @@ export function stepFlight(state, input, dt) {
   // --- fan wind: the only engine
   const wind = fanWindAt(state);
   state.windStrength = wind ? wind.strength : 0;
+  const wasInFanWind = state.inFanWind;
   state.inFanWind = !!wind && wind.strength > 0.12;
+  // Crossing a gust boundary is the moment the energy economy changes,
+  // so it gets its own cue (renderer draws it, then it ages out).
+  if (state.inFanWind !== wasInFanWind) {
+    state.gustCue = { kind: state.inFanWind ? 'enter' : 'exit', age: 0 };
+  } else if (state.gustCue) {
+    state.gustCue.age += dt;
+    if (state.gustCue.age > 0.85) state.gustCue = null;
+  }
   state.fanName = wind ? wind.fan.name : '';
   let lift = 0;
   if (wind) {

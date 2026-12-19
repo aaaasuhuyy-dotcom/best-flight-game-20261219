@@ -25,8 +25,10 @@ function poseShot(name) {
   s.t = 7.3;
   if (name === 'cover') {
     Object.assign(s, {
-      screen: 'flying', x: -24, y: 288, z: 470, heading: 0.04, pitch: 0.1,
-      bank: -0.22, speed: 196, ringsAnswered: [], nextRing: 0,
+      // Offset left of ring A and a touch lower, so the target ring sits
+      // clear of the glider's body, up and to the right, at thumbnail size.
+      screen: 'flying', x: -155, y: 258, z: 430, heading: 0.1, pitch: 0.1,
+      bank: -0.18, speed: 196, ringsAnswered: [], nextRing: 0,
       banner: 'QUESTION A AHEAD — RIDE THE FAN WIND!', bannerT: 2.4, bannerAge: 1,
       inFanWind: true, windStrength: 0.62, fanName: 'FAN 5 · BEHIND YOU', logIndex: 0,
     });

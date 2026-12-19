@@ -127,6 +127,7 @@ export function renderFlight(ctx, state, W, H) {
   drawRingFlash(ctx, P, state);
   drawPlaneShadow(ctx, P, state);
   drawPaperGlider(ctx, P, state, W, H);
+  drawGustCue(ctx, state, W, H);
   ctx.restore();
   drawSpeedLines(ctx, state, W, H);
 
@@ -154,10 +155,14 @@ function drawWalls(ctx, P, W, H, state) {
     if (c && c.scale > 0.12) {
       const s = Math.min(46, 105 * c.scale);
       text(ctx, 'FINAL EXAM', c.x, c.y, s, '#fdf6e3');
-      const c2 = P(0, 320, ROOM.minZ + 6);
-      text(ctx, 'no talking · eyes on your own paper', c2.x, c2.y, s * 0.42, '#cfe8dd', 'center', '400', '"Comic Sans MS", cursive');
-      const c3 = P(0, 245, ROOM.minZ + 6);
-      text(ctx, 'Q1–Q8: fly through the answer rings → land on the ruler', c3.x, c3.y, s * 0.4, '#ffe9a8', 'center', '700');
+      // Small chalk lines only when close enough to read; from afar they
+      // stacked into unreadable clutter behind the target ring.
+      if (c.scale > 0.62) {
+        const c2 = P(0, 320, ROOM.minZ + 6);
+        text(ctx, 'no talking · eyes on your own paper', c2.x, c2.y, s * 0.42, '#cfe8dd', 'center', '400', '"Comic Sans MS", cursive');
+        const c3 = P(0, 245, ROOM.minZ + 6);
+        text(ctx, 'Q1–Q8: fly through the answer rings → land on the ruler', c3.x, c3.y, s * 0.4, '#ffe9a8', 'center', '700');
+      }
     }
   }
   // classroom clock above the blackboard
@@ -207,7 +212,7 @@ function drawDesk(ctx, P, state) {
     }
     line(ctx, corner(-sheet.w / 2 + 70, -sheet.d / 2 + 16), corner(-sheet.w / 2 + 70, sheet.d / 2 - 16), 'rgba(228,87,46,0.6)', 3);
     const mid = P(sheet.x, 3, sheet.z);
-    if (mid && mid.scale > 0.6 && dist(state, sheet.x, sheet.z) < 900) {
+    if (mid && mid.scale > 0.6 && dist(state, sheet.x, sheet.z) < 680) {
       text(ctx, sheet.scribble, mid.x, mid.y, Math.min(22, 34 * mid.scale), 'rgba(34,48,74,0.65)', 'center', '400', '"Comic Sans MS", cursive');
     }
   }
@@ -227,7 +232,9 @@ function drawRunway(ctx, P, state) {
   }
   line(ctx, P(x, 4, zFar), P(x, 4, zNear), 'rgba(228,87,46,0.85)', 4);
   const sign = P(x, 66, zNear + 30);
-  if (sign && sign.scale > 0.14 && state.screen === 'flying') {
+  // Only once the runway is actually near: from the start line this sign
+  // floated mid-frame over the glider as a second competing label.
+  if (sign && sign.scale > 0.14 && state.screen === 'flying' && dist(state, x, zNear) < 950) {
     const w = Math.min(340, 500 * sign.scale), h = w * 0.2;
     plaque(ctx, sign.x - w / 2, sign.y - h / 2, w, h, CORAL, INK, 10);
     text(ctx, "TEACHER'S DESK RUNWAY — LAND HERE", sign.x, sign.y, h * 0.52, '#fff');
@@ -242,7 +249,7 @@ function drawBook(ctx, P, b) {
   poly(ctx, [P(x0, b.h, z0), P(x1, b.h, z0), P(x1, b.h, z1), P(x0, b.h, z1)], b.color, INK, 3);
   poly(ctx, [P(x0 + 22, b.h + 2, z0 + 22), P(x1 - 22, b.h + 2, z0 + 22), P(x1 - 22, b.h + 2, z1 - 22), P(x0 + 22, b.h + 2, z1 - 22)], b.top);
   const c = P(b.x, b.h * 0.55, z1 + 2);
-  if (c && c.scale > 0.6) text(ctx, b.title, c.x, c.y, Math.min(30, 44 * c.scale), INK);
+  if (c && c.scale > 1.05) text(ctx, b.title, c.x, c.y, Math.min(30, 44 * c.scale), INK);
   // page lines on the south face
   for (let i = 1; i < 5; i++) {
     const y = (b.h / 5) * i;
@@ -304,7 +311,7 @@ function drawMug(ctx, P, state) {
       ctx.bezierCurveTo(sx - 14, c.y, sx + 14, c.y - 30 * c.scale * 2, sx, c.y - 58 * c.scale * 2);
       ctx.stroke();
     }
-    text(ctx, "TEACHER'S TEA", c.x, c.y + 66 * c.scale * 2, Math.min(22, 32 * c.scale), '#fff');
+    if (c.scale > 0.85) text(ctx, "TEACHER'S TEA", c.x, c.y + 66 * c.scale * 2, Math.min(22, 32 * c.scale), '#fff');
   }
   void state;
 }
@@ -361,7 +368,7 @@ function drawFan(ctx, P, fan, state) {
   }
   ctx.beginPath(); ctx.arc(head.x, head.y, r * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = MUSTARD; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-  if (head.scale > 0.8) text(ctx, fan.name, head.x, head.y + r + 18, Math.min(20, 28 * head.scale), INK);
+  if (head.scale > 1.5) text(ctx, fan.name, head.x, head.y + r + 18, Math.min(20, 28 * head.scale), INK);
 }
 
 function drawRing(ctx, P, ring, index, state) {
@@ -383,11 +390,28 @@ function drawRing(ctx, P, ring, index, state) {
     }
   }
   const pulse = isNext ? 1 + Math.sin(state.t * 4) * 0.045 : 1;
+  if (isNext) {
+    // Thumbnail-proof target: a coral halo ring outside the gold one,
+    // breathing outward, so the next question reads at 25% size against
+    // cream paper, green blackboard or sky alike. Gold alone washed out.
+    const haloR = r * pulse * (1.16 + 0.05 * Math.sin(state.t * 4));
+    ctx.beginPath(); ctx.arc(c.x, c.y, haloR, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(228,87,46,0.9)';
+    ctx.lineWidth = Math.max(5, r * 0.1);
+    ctx.shadowColor = 'rgba(228,87,46,0.85)';
+    ctx.shadowBlur = 30;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse * 1.07, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = Math.max(3, r * 0.055);
+    ctx.stroke();
+  }
   ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse, 0, Math.PI * 2);
   ctx.strokeStyle = answered ? 'rgba(46,158,107,0.85)' : isNext ? MUSTARD : 'rgba(242,182,60,0.55)';
-  ctx.lineWidth = Math.max(4, r * 0.13);
-  ctx.shadowColor = isNext ? 'rgba(242,182,60,0.9)' : 'transparent';
-  ctx.shadowBlur = isNext ? 26 : 0;
+  ctx.lineWidth = Math.max(4, r * (isNext ? 0.17 : 0.13));
+  ctx.shadowColor = isNext ? 'rgba(242,182,60,0.95)' : 'transparent';
+  ctx.shadowBlur = isNext ? 34 : 0;
   ctx.stroke();
   ctx.shadowBlur = 0;
   ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse * 0.86, 0, Math.PI * 2);
@@ -439,19 +463,34 @@ function drawPlaneShadow(ctx, P, state) {
   ctx.fill();
 }
 
+// Paper flutter tied to the one core mechanic: the sheet trembles
+// harder the faster the air moves over it (dive speed + fan gust), and
+// flaps wildly in a stall. Pure function so the feel is unit-checkable.
+export function paperFlutter(state) {
+  const speedNorm = Math.min(1, Math.max(0, (state.speed - 78) / (300 - 78)));
+  const gust = state.inFanWind ? (state.windStrength || 0) : 0;
+  return {
+    amp: state.stalled ? 8 : 1.1 + speedNorm * 4.6 + gust * 3.2,
+    freq: state.stalled ? 13 : 6.5 + speedNorm * 9 + gust * 4,
+    scarf: 3 + speedNorm * 7 + gust * 4,
+    bob: 3 + gust * 6,
+  };
+}
+
 // The aircraft in frame: a folded exam paper with a real cockpit —
 // teal canopy, pilot with a coral scarf, paperclip gear, ruled lines
 // and a red grade stamp on the wing. Instruments are the dashboard.
 function drawPaperGlider(ctx, P, state, W, H) {
+  const fl = paperFlutter(state);
   const cx = W / 2;
-  const cy = H * 0.545 + Math.sin(state.t * 2.1) * 5;
+  const cy = H * 0.545 + Math.sin(state.t * 2.1) * fl.bob;
   const size = 205; // half wingspan in px
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(-state.bank * 0.62);
   const pitchSquash = 1 - Math.abs(state.pitch) * 0.35;
   ctx.scale(1, pitchSquash);
-  const flap = Math.sin(state.t * 9) * (state.stalled ? 7 : 2.2);
+  const flap = Math.sin(state.t * fl.freq) * fl.amp;
   // left wing (folded exam paper)
   poly(ctx, [
     { x: -6, y: -16 }, { x: -size, y: 26 + flap }, { x: -size * 0.72, y: 58 + flap }, { x: -8, y: 44 },
@@ -497,7 +536,7 @@ function drawPaperGlider(ctx, P, state, W, H) {
   ctx.fillStyle = '#4a2f1d'; ctx.fill();
   ctx.beginPath(); ctx.arc(-7, -38, 6.5, 0, Math.PI * 2); ctx.arc(7, -38, 6.5, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(190,240,245,0.9)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
-  const scarfWave = Math.sin(state.t * 11) * 7;
+  const scarfWave = Math.sin(state.t * (8 + fl.freq * 0.5)) * fl.scarf;
   poly(ctx, [
     { x: 12, y: -26 }, { x: 58, y: -18 + scarfWave }, { x: 92, y: -2 - scarfWave },
     { x: 56, y: -4 + scarfWave * 0.5 }, { x: 14, y: -14 },
@@ -551,8 +590,10 @@ function drawHud(ctx, state, W, H) {
     const fade = Math.min(1, state.bannerT / 0.4);
     const w = Math.min(880, 40 + state.banner.length * 17) * pop;
     ctx.save(); ctx.globalAlpha = fade;
-    plaque(ctx, W / 2 - w / 2, 207 - 28 * pop, w, 56 * pop, MUSTARD, INK, 14);
-    fitText(ctx, state.banner, W / 2, 207, 27 * pop, w - 36, INK);
+    // Tucked just under the question chips: at its old height the banner
+    // sat on the blackboard title and the target ring's plaque.
+    plaque(ctx, W / 2 - w / 2, 186 - 24 * pop, w, 48 * pop, MUSTARD, INK, 14);
+    fitText(ctx, state.banner, W / 2, 186, 25 * pop, w - 36, INK);
     ctx.restore();
   }
   // stall warning, flashing
@@ -707,6 +748,31 @@ function drawRingFlash(ctx, P, state) {
   ctx.strokeStyle = `rgba(242,182,60,${0.85 * (1 - u)})`;
   ctx.lineWidth = Math.max(2, 10 * (1 - u));
   ctx.stroke();
+}
+
+// Gust-boundary cue: entering a fan cone throws an expanding teal ring
+// around the paper with a +LIFT tag; leaving it, a smaller fading ring
+// warns the free lift just ended. Tied to the energy mechanic only.
+function drawGustCue(ctx, state, W, H) {
+  const cue = state.gustCue;
+  if (!cue || state.screen !== 'flying') return;
+  const u = Math.min(1, cue.age / 0.85);
+  const enter = cue.kind === 'enter';
+  const cx = W / 2, cy = H * 0.545;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 150 + u * 190, (150 + u * 190) * 0.42, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = enter ? `rgba(23,126,122,${0.85 * (1 - u)})` : `rgba(228,87,46,${0.7 * (1 - u)})`;
+  ctx.lineWidth = Math.max(2, 7 * (1 - u));
+  ctx.stroke();
+  if (u < 0.75) {
+    ctx.globalAlpha = Math.min(1, (0.75 - u) / 0.25);
+    const label = enter ? '≋ GUST — +LIFT!' : 'gust ends — dive for speed';
+    const w = enter ? 230 : 320;
+    plaque(ctx, cx - w / 2, cy - 168, w, 40, enter ? TEAL : CREAM, INK, 11);
+    text(ctx, label, cx, cy - 147, 21, enter ? '#fff' : CORAL);
+  }
+  ctx.restore();
 }
 
 // Screen-space wind streaks past the glider: speed you can feel, and a
