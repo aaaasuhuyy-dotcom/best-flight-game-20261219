@@ -10,10 +10,32 @@ import { altitudeFt, speedKt, headingDeg, fanGustDir, RING_COUNT } from './exam-
 
 const INK = '#22304a', CREAM = '#fdf6e3', CORAL = '#e4572e', TEAL = '#177e7a', MUSTARD = '#f2b63c', SKY = '#bfe3f2';
 
+// Chase-camera smoothing: heading/pitch/bank ease toward the paper so
+// turns swing gently instead of snapping. Snaps on first frame, on a
+// restart (t going backwards) or a huge jump (screenshot poses).
+const camSmooth = { heading: null, pitch: 0, bank: 0, t: -1 };
+function smoothedAngles(state) {
+  const dt = state.t - camSmooth.t;
+  if (camSmooth.heading === null || dt < 0 || dt > 0.5) {
+    camSmooth.heading = state.heading; camSmooth.pitch = state.pitch; camSmooth.bank = state.bank;
+  } else {
+    const k = 1 - Math.pow(0.0018, dt); // ~fast but visibly eased at 60fps
+    let dh = state.heading - camSmooth.heading;
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    camSmooth.heading += dh * k;
+    camSmooth.pitch += (state.pitch - camSmooth.pitch) * k;
+    camSmooth.bank += (state.bank - camSmooth.bank) * k;
+  }
+  camSmooth.t = state.t;
+  return camSmooth;
+}
+
 function makeProjector(state, W, H) {
-  const dirX = Math.sin(state.heading), dirZ = -Math.cos(state.heading);
+  const sm = smoothedAngles(state);
+  const dirX = Math.sin(sm.heading), dirZ = -Math.cos(sm.heading);
   const cam = { x: state.x - dirX * 185, y: state.y + 68, z: state.z - dirZ * 185 };
-  const tgt = { x: state.x + dirX * 300, y: state.y + state.pitch * 130 - 18, z: state.z + dirZ * 300 };
+  const tgt = { x: state.x + dirX * 300, y: state.y + sm.pitch * 130 - 18, z: state.z + dirZ * 300 };
   let fx = tgt.x - cam.x, fy = tgt.y - cam.y, fz = tgt.z - cam.z;
   const fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
   // right = cross(fwd, worldUp) = (-fz, 0, fx): facing north (-z) that is
@@ -22,7 +44,7 @@ function makeProjector(state, W, H) {
   const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
   let ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
   // gentle roll with the bank so turns feel like flight, horizon stays readable
-  const roll = -state.bank * 0.32, cr = Math.cos(roll), sr = Math.sin(roll);
+  const roll = -sm.bank * 0.32, cr = Math.cos(roll), sr = Math.sin(roll);
   const r2 = { x: rx * cr + ux * sr, y: ry * cr + uy * sr, z: rz * cr + uz * sr };
   const u2 = { x: ux * cr - rx * sr, y: uy * cr - ry * sr, z: uz * cr - rz * sr };
   const f = H * 1.02;
@@ -67,6 +89,18 @@ function text(ctx, str, x, y, size, color = INK, align = 'center', weight = '800
   ctx.fillText(str, x, y);
 }
 
+// Shrink a label until it fits its plaque (teacher's log used to spill).
+function fitText(ctx, str, x, y, size, maxW, color = INK, align = 'center', weight = '800', font = 'Georgia, serif') {
+  let sz = size;
+  ctx.font = `${weight} ${sz}px ${font}`;
+  while (ctx.measureText(str).width > maxW && sz > 10) { sz -= 1; ctx.font = `${weight} ${sz}px ${font}`; }
+  text(ctx, str, x, y, sz, color, align, weight, font);
+}
+
+const easeOut = (u) => 1 - Math.pow(1 - Math.min(1, Math.max(0, u)), 3);
+// 0..1 entrance progress for title / grade / crumpled plaques.
+const screenIn = (state) => easeOut((state.t - (state.screenSinceT || 0)) / 0.55);
+
 export function renderFlight(ctx, state, W, H) {
   const P = makeProjector(state, W, H);
   const shakeX = state.shake > 0 ? Math.sin(state.t * 61) * 5 * state.shake : 0;
@@ -90,15 +124,18 @@ export function renderFlight(ctx, state, W, H) {
   for (const o of objects) o.draw();
 
   drawScraps(ctx, P, state);
+  drawRingFlash(ctx, P, state);
   drawPlaneShadow(ctx, P, state);
   drawPaperGlider(ctx, P, state, W, H);
   ctx.restore();
+  drawSpeedLines(ctx, state, W, H);
 
   drawHud(ctx, state, W, H);
   drawDashboard(ctx, state, W, H);
   if (state.screen === 'title') drawTitle(ctx, state, W, H);
   if (state.screen === 'landed') drawGrade(ctx, state, W, H);
   if (state.screen === 'crumpled') drawCrumpled(ctx, state, W, H);
+  drawTransition(ctx, state, W, H);
   drawGrain(ctx, W, H);
 }
 
@@ -170,7 +207,7 @@ function drawDesk(ctx, P, state) {
     }
     line(ctx, corner(-sheet.w / 2 + 70, -sheet.d / 2 + 16), corner(-sheet.w / 2 + 70, sheet.d / 2 - 16), 'rgba(228,87,46,0.6)', 3);
     const mid = P(sheet.x, 3, sheet.z);
-    if (mid && mid.scale > 0.22 && dist(state, sheet.x, sheet.z) < 1500) {
+    if (mid && mid.scale > 0.6 && dist(state, sheet.x, sheet.z) < 900) {
       text(ctx, sheet.scribble, mid.x, mid.y, Math.min(22, 34 * mid.scale), 'rgba(34,48,74,0.65)', 'center', '400', '"Comic Sans MS", cursive');
     }
   }
@@ -205,7 +242,7 @@ function drawBook(ctx, P, b) {
   poly(ctx, [P(x0, b.h, z0), P(x1, b.h, z0), P(x1, b.h, z1), P(x0, b.h, z1)], b.color, INK, 3);
   poly(ctx, [P(x0 + 22, b.h + 2, z0 + 22), P(x1 - 22, b.h + 2, z0 + 22), P(x1 - 22, b.h + 2, z1 - 22), P(x0 + 22, b.h + 2, z1 - 22)], b.top);
   const c = P(b.x, b.h * 0.55, z1 + 2);
-  if (c && c.scale > 0.2) text(ctx, b.title, c.x, c.y, Math.min(30, 44 * c.scale), INK);
+  if (c && c.scale > 0.6) text(ctx, b.title, c.x, c.y, Math.min(30, 44 * c.scale), INK);
   // page lines on the south face
   for (let i = 1; i < 5; i++) {
     const y = (b.h / 5) * i;
@@ -258,7 +295,7 @@ function drawMug(ctx, P, state) {
   ctx.fillStyle = '#7a4a21'; ctx.fill(); ctx.strokeStyle = INK; ctx.stroke();
   // steam curls — the tea is hot, do not dunk
   const c = P(MUG.x, MUG.h + 40, MUG.z);
-  if (c && c.scale > 0.15) {
+  if (c && c.scale > 0.3) {
     ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
     for (let i = -1; i <= 1; i++) {
       ctx.beginPath();
@@ -297,13 +334,13 @@ function drawFan(ctx, P, fan, state) {
   poly(ctx, conePts, 'rgba(140,220,235,0.16)');
   // spiral wind streaks travelling down the cone
   ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-  for (let i = 0; i < 7; i++) {
-    const phase = (state.t * 0.55 + i / 7 + fan.phase) % 1;
+  for (let i = 0; i < 10; i++) {
+    const phase = (state.t * 0.7 + i / 10 + fan.phase) % 1;
     const d0 = 90 + phase * 600;
     const swirl = Math.sin(phase * 12 + i * 2.1) * (30 + phase * 120);
     const a = P(fan.x + gx * d0 - gz * swirl, headY - phase * 60 + Math.cos(phase * 12 + i) * 34, fan.z + gz * d0 + gx * swirl);
     const b = P(fan.x + gx * (d0 + 95) - gz * swirl * 1.1, headY - phase * 60, fan.z + gz * (d0 + 95) + gx * swirl * 1.1);
-    line(ctx, a, b, 'rgba(255,255,255,0.55)', 3);
+    line(ctx, a, b, 'rgba(255,255,255,0.7)', 3.5);
   }
   // stand + head cage + spinning blades
   line(ctx, base, head, INK, Math.max(3, 14 * base.scale));
@@ -324,7 +361,7 @@ function drawFan(ctx, P, fan, state) {
   }
   ctx.beginPath(); ctx.arc(head.x, head.y, r * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = MUSTARD; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-  if (head.scale > 0.34) text(ctx, fan.name, head.x, head.y + r + 18, Math.min(20, 28 * head.scale), INK);
+  if (head.scale > 0.8) text(ctx, fan.name, head.x, head.y + r + 18, Math.min(20, 28 * head.scale), INK);
 }
 
 function drawRing(ctx, P, ring, index, state) {
@@ -357,19 +394,31 @@ function drawRing(ctx, P, ring, index, state) {
   ctx.strokeStyle = answered ? 'rgba(46,158,107,0.5)' : 'rgba(255,255,255,0.75)';
   ctx.lineWidth = Math.max(2, r * 0.045);
   ctx.stroke();
-  // letter plaque on top of the ring
+  // letter plaque on top of the ring — only when near enough to read,
+  // so distant rings stay clean gold circles instead of label clutter
+  if (r < 54 && !isNext) return;
   const pw = Math.max(30, r * 0.62), ph = pw * 0.72;
   plaque(ctx, c.x - pw / 2, c.y - r * pulse - ph * 0.72, pw, ph, answered ? '#2e9e6b' : isNext ? CORAL : CREAM, INK, 9);
   text(ctx, answered ? '✓' : ring.letter, c.x, c.y - r * pulse - ph * 0.36, ph * 0.66, answered || isNext ? '#fff' : INK);
-  if (isNext && c.scale > 0.18) {
-    text(ctx, `QUESTION ${ring.letter}`, c.x, c.y + r + 24, Math.min(24, 32 * c.scale), INK);
-  }
+  // (no QUESTION caption under the ring: plaque + chips + banner say it)
 }
 
 function drawScraps(ctx, P, state) {
   for (const s of state.scraps) {
     const p = P(s.x, s.y, s.z);
     if (!p) continue;
+    if (s.kind === 'wind') {
+      const q = P(s.x + s.vx * 0.09, s.y + s.vy * 0.09, s.z + s.vz * 0.09);
+      if (q) line(ctx, p, q, `rgba(255,255,255,${Math.min(0.75, s.life)})`, Math.max(2, 4 * p.scale));
+      continue;
+    }
+    if (s.kind === 'spark') {
+      const r = Math.max(2, 7 * p.scale);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(242,182,60,${Math.min(0.95, s.life)})`; ctx.fill();
+      ctx.strokeStyle = 'rgba(228,87,46,0.8)'; ctx.lineWidth = 1.5; ctx.stroke();
+      continue;
+    }
     const size = Math.max(3, 13 * p.scale);
     ctx.save();
     ctx.translate(p.x, p.y); ctx.rotate(s.rot);
@@ -498,33 +547,47 @@ function drawHud(ctx, state, W, H) {
   });
   // banner plaque (ring answered, wall bounce, start)
   if (state.bannerT > 0 && state.banner) {
-    const w = Math.min(880, 40 + state.banner.length * 17);
-    plaque(ctx, W / 2 - w / 2, 178, w, 56, MUSTARD, INK, 14);
-    text(ctx, state.banner, W / 2, 207, 27, INK);
+    const pop = 0.82 + 0.18 * easeOut((state.bannerAge ?? 99) / 0.28);
+    const fade = Math.min(1, state.bannerT / 0.4);
+    const w = Math.min(880, 40 + state.banner.length * 17) * pop;
+    ctx.save(); ctx.globalAlpha = fade;
+    plaque(ctx, W / 2 - w / 2, 207 - 28 * pop, w, 56 * pop, MUSTARD, INK, 14);
+    fitText(ctx, state.banner, W / 2, 207, 27 * pop, w - 36, INK);
+    ctx.restore();
   }
   // stall warning, flashing
-  if (state.stalled && state.screen === 'flying' && Math.sin(state.t * 10) > -0.2) {
+  if (state.stalled && state.screen === 'flying') {
+    const pulse = 1 + Math.sin(state.t * 10) * 0.03;
+    ctx.save(); ctx.translate(W / 2, 276); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -276);
     plaque(ctx, W / 2 - 230, 248, 460, 54, '#d63c2e', INK, 14);
     text(ctx, '⚠ STALL — DIVE TO REGAIN SPEED!', W / 2, 276, 27, '#fff');
+    ctx.restore();
+    // red edge vignette breathing with the stall
+    const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, H * 0.78);
+    vg.addColorStop(0, 'rgba(214,60,46,0)');
+    vg.addColorStop(1, `rgba(214,60,46,${0.16 + Math.sin(state.t * 10) * 0.07})`);
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   }
   // fan-wind lift indicator
   if (state.inFanWind && state.screen === 'flying') {
     plaque(ctx, 22, 112, 300, 52, '#2e9e6b', INK, 12);
-    text(ctx, `≋ FAN WIND +LIFT`, 172, 131, 24, '#fff');
-    text(ctx, state.fanName, 172, 153, 15, '#d8f3e3');
+    const bars = Math.max(1, Math.min(5, Math.round((state.windStrength || 0.4) * 5)));
+    fitText(ctx, `≋ FAN WIND +LIFT ${'▰'.repeat(bars)}${'▱'.repeat(5 - bars)}`, 172, 131, 23, 284, '#fff');
+    fitText(ctx, state.fanName, 172, 153, 15, 280, '#d8f3e3');
   }
   // teacher's log, bottom left; controls, bottom right
   plaque(ctx, 22, H - 62, 338, 44, 'rgba(253,246,227,0.94)', INK, 10);
-  text(ctx, TEACHER_LOG_LINES[state.logIndex], 36, H - 39, 16, INK, 'left', '700', '"Comic Sans MS", cursive');
+  fitText(ctx, TEACHER_LOG_LINES[state.logIndex], 36, H - 39, 16, 312, INK, 'left', '700', '"Comic Sans MS", cursive');
   plaque(ctx, W - 360, H - 62, 338, 44, 'rgba(34,48,74,0.9)', INK, 10);
   text(ctx, '←→ bank · ↑ climb · ↓ dive', W - 191, H - 39, 18, '#fdf6e3');
 }
 
+const needleState = {};
 function drawDashboard(ctx, state, W, H) {
   // cockpit dashboard: three lit instruments + warning lamps.
-  const dw = 540, dx = W / 2 - dw / 2, dy = H - 166;
+  const dw = 540, dx = W / 2 - dw / 2, dy = H - 178;
   ctx.beginPath();
-  ctx.roundRect(dx, dy, dw, 142, 34);
+  ctx.roundRect(dx, dy, dw, 154, 34);
   const grad = ctx.createLinearGradient(0, dy, 0, dy + 150);
   grad.addColorStop(0, '#1d4e5e'); grad.addColorStop(1, '#123240');
   ctx.fillStyle = grad; ctx.fill();
@@ -536,7 +599,7 @@ function drawDashboard(ctx, state, W, H) {
     { x: dx + dw - 108, label: 'HEADING', value: headingDeg(state) / 360, max: 1, display: `${headingDeg(state)}°` },
   ];
   for (const g of gauges) {
-    const gy = dy + 86, r = 42;
+    const gy = dy + 84, r = 40;
     ctx.beginPath(); ctx.arc(g.x, gy, r, 0, Math.PI * 2);
     ctx.shadowColor = 'rgba(255,190,80,0.95)'; ctx.shadowBlur = 18;
     ctx.fillStyle = '#fff3cf'; ctx.fill();
@@ -548,7 +611,15 @@ function drawDashboard(ctx, state, W, H) {
         { x: g.x + Math.cos(a) * r * 0.78, y: gy + Math.sin(a) * r * 0.78 },
         { x: g.x + Math.cos(a) * r * 0.92, y: gy + Math.sin(a) * r * 0.92 }, INK, 2.5);
     }
-    const na = Math.PI * 0.75 + Math.min(1, Math.max(0, g.value)) * Math.PI * 1.5;
+    // needles ease toward the reading instead of teleporting
+    if (g.label === 'HEADING') {
+      let dv = g.value - (needleState[g.label] ?? g.value);
+      if (dv > 0.5) dv -= 1; if (dv < -0.5) dv += 1;
+      needleState[g.label] = ((needleState[g.label] ?? g.value) + dv * 0.18 + 1) % 1;
+    } else {
+      needleState[g.label] = (needleState[g.label] ?? g.value) + (g.value - (needleState[g.label] ?? g.value)) * 0.18;
+    }
+    const na = Math.PI * 0.75 + Math.min(1, Math.max(0, needleState[g.label])) * Math.PI * 1.5;
     line(ctx, { x: g.x, y: gy }, { x: g.x + Math.cos(na) * r * 0.8, y: gy + Math.sin(na) * r * 0.8 }, CORAL, 5);
     ctx.beginPath(); ctx.arc(g.x, gy, 7, 0, Math.PI * 2);
     ctx.fillStyle = INK; ctx.fill();
@@ -572,7 +643,9 @@ function drawDashboard(ctx, state, W, H) {
 }
 
 function drawTitle(ctx, state, W, H) {
-  const w = 760, x = W / 2 - w / 2, y = 66;
+  const inn = screenIn(state);
+  const w = 760, x = W / 2 - w / 2, y = 66 - (1 - inn) * 46;
+  ctx.save(); ctx.globalAlpha = inn;
   plaque(ctx, x, y, w, 300, 'rgba(253,246,227,0.96)', INK, 22);
   text(ctx, '✎ FINAL EXAM', W / 2, y + 62, 76, INK);
   text(ctx, 'your exam paper grew a cockpit', W / 2, y + 122, 34, CORAL, 'center', '700', '"Comic Sans MS", cursive');
@@ -583,26 +656,36 @@ function drawTitle(ctx, state, W, H) {
   text(ctx, 'CLICK OR PRESS ENTER TO FLY', W / 2, y + 414, 28, '#fff');
   plaque(ctx, W / 2 - 360, y + 456, 720, 44, 'rgba(253,246,227,0.94)', INK, 12);
   text(ctx, '←→ / A D bank · ↑ / W climb · ↓ / S dive · mouse steers · R restart', W / 2, y + 479, 21, INK);
-  void state;
+  ctx.restore();
 }
 
 function drawGrade(ctx, state, W, H) {
   const g = state.grade;
-  const w = 680, x = W / 2 - w / 2, y = 110;
+  const inn = screenIn(state);
+  const w = 680, x = W / 2 - w / 2, y = 110 - (1 - inn) * 40;
+  ctx.save(); ctx.globalAlpha = inn;
   plaque(ctx, x, y, w, 380, 'rgba(253,246,227,0.97)', INK, 22);
   text(ctx, 'EXAM RESULT', W / 2, y + 48, 34, TEAL);
-  ctx.beginPath(); ctx.arc(W / 2, y + 158, 74, 0, Math.PI * 2);
+  // the red grade stamps in: oversized + tilted, settling with a thud ease
+  const stamp = easeOut(((state.t - (state.screenSinceT || 0)) - 0.35) / 0.4);
+  ctx.save();
+  ctx.translate(W / 2, y + 158); ctx.rotate(-0.14 * (1 - stamp) - 0.05);
+  const ss = 1.7 - 0.7 * stamp; ctx.scale(ss, ss); ctx.globalAlpha = Math.min(1, stamp * 2);
+  ctx.beginPath(); ctx.arc(0, 0, 74, 0, Math.PI * 2);
   ctx.strokeStyle = '#d63c2e'; ctx.lineWidth = 7; ctx.stroke();
-  text(ctx, g.letter, W / 2, y + 162, 84, '#d63c2e');
+  text(ctx, g.letter, 0, 4, 84, '#d63c2e');
+  ctx.restore();
   text(ctx, g.verdict, W / 2, y + 268, 26, INK);
   text(ctx, `Questions answered ${g.rings}/${RING_COUNT} · ${g.onRunway ? `runway centreline ${g.centerline}%` : 'off-runway landing'} · score ${g.score}`, W / 2, y + 308, 23, INK, 'center', '600');
   plaque(ctx, W / 2 - 210, y + 404, 420, 58, TEAL, INK, 14);
   text(ctx, 'PRESS R — SIT THE EXAM AGAIN', W / 2, y + 434, 25, '#fff');
-  void H;
+  ctx.restore(); void H;
 }
 
 function drawCrumpled(ctx, state, W, H) {
-  const w = 720, x = W / 2 - w / 2, y = 130;
+  const inn = screenIn(state);
+  const w = 720, x = W / 2 - w / 2, y = 130 - (1 - inn) * 40;
+  ctx.save(); ctx.globalAlpha = inn;
   plaque(ctx, x, y, w, 300, 'rgba(253,246,227,0.97)', INK, 22);
   text(ctx, '✕ CRUMPLED', W / 2, y + 58, 58, '#d63c2e');
   text(ctx, state.crumpleReason, W / 2, y + 128, 25, INK);
@@ -610,7 +693,52 @@ function drawCrumpled(ctx, state, W, H) {
   text(ctx, 'Tip: dive before you climb, and let the fans lift you.', W / 2, y + 220, 23, TEAL, 'center', '600', '"Comic Sans MS", cursive');
   plaque(ctx, W / 2 - 210, y + 322, 420, 58, CORAL, INK, 14);
   text(ctx, 'PRESS R — FRESH SHEET OF PAPER', W / 2, y + 352, 25, '#fff');
-  void H;
+  ctx.restore(); void H;
+}
+
+// Expanding gold flash where a ring was just answered.
+function drawRingFlash(ctx, P, state) {
+  const f = state.ringFlash;
+  if (!f) return;
+  const c = P(f.x, f.y, f.z);
+  if (!c) return;
+  const u = f.age / 0.9;
+  ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(10, f.r * c.scale) * (1 + u * 0.9), 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(242,182,60,${0.85 * (1 - u)})`;
+  ctx.lineWidth = Math.max(2, 10 * (1 - u));
+  ctx.stroke();
+}
+
+// Screen-space wind streaks past the glider: speed you can feel, and a
+// stronger stream inside a fan gust. Deterministic per index + time.
+function drawSpeedLines(ctx, state, W, H) {
+  if (state.screen !== 'flying') return;
+  const fast = Math.max(0, (state.speed - 195) / 105);
+  const gust = state.inFanWind ? 0.35 + (state.windStrength || 0) * 0.65 : 0;
+  const amt = Math.min(1, fast + gust);
+  if (amt < 0.08) return;
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const seed = i * 73.7;
+    const ang = (seed % (Math.PI * 2));
+    const phase = ((state.t * (0.9 + amt * 1.6) + (seed % 1)) % 1);
+    const r0 = 190 + phase * 620, len = 34 + amt * 90;
+    const x = W / 2 + Math.cos(ang) * r0 * 1.25, y = H * 0.52 + Math.sin(ang) * r0 * 0.72;
+    if (x < -60 || x > W + 60 || y < -40 || y > H + 40) continue;
+    ctx.strokeStyle = `rgba(255,255,255,${0.5 * amt * (1 - phase)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.6); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Paper-cream fade between screens (title -> flight -> grade).
+function drawTransition(ctx, state, W, H) {
+  const age = state.t - (state.screenSinceT || 0);
+  if (age > 0.5) return;
+  ctx.fillStyle = `rgba(253,246,227,${0.85 * (1 - easeOut(age / 0.5))})`;
+  ctx.fillRect(0, 0, W, H);
 }
 
 let grainPattern = null;

@@ -34,7 +34,11 @@ export function createFlight(seed = 1) {
     grade: null,               // filled on landing
     crumpleReason: '',
     shake: 0,
-    scraps: [],                // paper-scrap particles {x,y,z,vx,vy,vz,life,rot}
+    windStrength: 0,           // 0..1 gust strength right now (HUD/sound/particles)
+    screenSinceT: 0,           // state.t when the current screen began (transitions)
+    bannerAge: 99,             // seconds since the banner appeared (pop-in)
+    ringFlash: null,           // {letter,x,y,z,r,age} expanding flash on a correct answer
+    scraps: [],                // particles {x,y,z,vx,vy,vz,life,rot,kind: paper|wind|spark}
   };
 }
 
@@ -70,16 +74,38 @@ export function fanWindAt(state) {
   return best;
 }
 
-function spawnScraps(state, n, spread = 26) {
+function spawnScraps(state, n, spread = 26, kind = 'paper') {
   for (let i = 0; i < n; i++) {
     const a = (state.t * 37 + i * 2.399) % (Math.PI * 2);
     state.scraps.push({
       x: state.x, y: state.y, z: state.z,
       vx: Math.cos(a) * spread, vy: 18 + (i % 5) * 7, vz: Math.sin(a) * spread,
-      life: 1.6, rot: a,
+      life: kind === 'spark' ? 1.1 : 1.6, rot: a, kind,
     });
   }
-  if (state.scraps.length > 140) state.scraps.splice(0, state.scraps.length - 140);
+  if (state.scraps.length > 180) state.scraps.splice(0, state.scraps.length - 180);
+}
+
+export function setBanner(state, text, dur) {
+  state.banner = text; state.bannerT = dur; state.bannerAge = 0;
+}
+
+// Wind streaks streaming past the paper inside a gust cone: spawned
+// upwind of the glider, carried along the gust so the lift is visible.
+function spawnWindStreaks(state, wind, dt) {
+  const n = Math.random() < dt * (4 + wind.strength * 14) ? 2 : 0;
+  for (let i = 0; i < n; i++) {
+    const side = (Math.random() - 0.5) * 190, up = (Math.random() - 0.5) * 110;
+    state.scraps.push({
+      x: state.x - wind.gx * 150 - wind.gz * side,
+      y: state.y + up,
+      z: state.z - wind.gz * 150 + wind.gx * side,
+      vx: wind.gx * (210 + wind.strength * 160), vy: 26 + wind.strength * 40,
+      vz: wind.gz * (210 + wind.strength * 160),
+      life: 0.85, rot: 0, kind: 'wind',
+    });
+  }
+  if (state.scraps.length > 180) state.scraps.splice(0, state.scraps.length - 180);
 }
 
 // input: {pitch: -1..1 ( + climb), bank: -1..1 (+ right)}
@@ -88,6 +114,8 @@ export function stepFlight(state, input, dt) {
   dt = Math.min(dt, 0.05);
   state.t += dt;
   state.bannerT = Math.max(0, state.bannerT - dt);
+  state.bannerAge += dt;
+  if (state.ringFlash) { state.ringFlash.age += dt; if (state.ringFlash.age > 0.9) state.ringFlash = null; }
   state.logT += dt;
   if (state.logT > 9) { state.logT = 0; state.logIndex = (state.logIndex + 1) % 5; }
 
@@ -108,6 +136,7 @@ export function stepFlight(state, input, dt) {
 
   // --- fan wind: the only engine
   const wind = fanWindAt(state);
+  state.windStrength = wind ? wind.strength : 0;
   state.inFanWind = !!wind && wind.strength > 0.12;
   state.fanName = wind ? wind.fan.name : '';
   let lift = 0;
@@ -116,6 +145,7 @@ export function stepFlight(state, input, dt) {
     state.driftX += wind.gx * wind.strength * 130 * dt;
     state.driftZ += wind.gz * wind.strength * 130 * dt;
     state.speed = Math.min(MAX_SPEED, state.speed + wind.strength * 16 * dt);
+    spawnWindStreaks(state, wind, dt);
     if (wind.strength > 0.45 && Math.random() < dt * 6) spawnScraps(state, 2, 14);
   }
   state.driftX *= Math.pow(0.35, dt);
@@ -133,6 +163,7 @@ export function stepFlight(state, input, dt) {
   state.z += (dirZ * state.speed * Math.cos(state.pitch) + state.driftZ) * dt;
   state.y += state.vy * dt;
   state.shake = state.stalled ? Math.min(1, state.shake + dt * 3) : Math.max(0, state.shake - dt * 2.5);
+  if (state.stalled && Math.random() < dt * 7) spawnScraps(state, 1, 20); // fluttering paper sheds scraps
 
   // --- room walls: bounce the paper back, lose speed, no instant death
   if (state.x < ROOM.minX + 40 || state.x > ROOM.maxX - 40 || state.z < ROOM.minZ + 40 || state.z > ROOM.maxZ - 40) {
@@ -140,8 +171,7 @@ export function stepFlight(state, input, dt) {
     state.z = Math.max(ROOM.minZ + 40, Math.min(ROOM.maxZ - 40, state.z));
     state.heading += Math.PI * 0.9;
     state.speed = Math.max(95, state.speed * 0.72);
-    state.banner = 'WALL! THE PAPER BOUNCES OFF THE CLASSROOM';
-    state.bannerT = 2.2;
+    setBanner(state, 'WALL! THE PAPER BOUNCES OFF THE CLASSROOM', 2.2);
     spawnScraps(state, 10);
   }
   if (state.y > ROOM.ceiling) { state.y = ROOM.ceiling; state.pitch = Math.min(state.pitch, -0.05); }
@@ -152,9 +182,10 @@ export function stepFlight(state, input, dt) {
     const d = Math.hypot(state.x - ring.x, state.y - ring.y, state.z - ring.z);
     if (d < ring.r * 0.92) {
       state.ringsAnswered.push(ring.letter);
-      state.banner = `ANSWER ${ring.letter} — CORRECT!  (${state.ringsAnswered.length} OF ${RING_COUNT})`;
-      state.bannerT = 2.6;
-      spawnScraps(state, 16, 40);
+      setBanner(state, `ANSWER ${ring.letter} — CORRECT!  (${state.ringsAnswered.length} OF ${RING_COUNT})`, 2.6);
+      state.ringFlash = { letter: ring.letter, x: ring.x, y: ring.y, z: ring.z, r: ring.r, age: 0 };
+      spawnScraps(state, 14, 46, 'spark');   // gold ink-spark burst
+      spawnScraps(state, 8, 34);             // plus paper confetti
       const idx = ANSWER_RINGS.findIndex((r) => !state.ringsAnswered.includes(r.letter));
       state.nextRing = idx === -1 ? RING_COUNT : idx;
     }
@@ -181,12 +212,13 @@ export function stepFlight(state, input, dt) {
     const onRunway = Math.abs(state.x - RULER_RUNWAY.x) < RULER_RUNWAY.halfWidth &&
       state.z < RULER_RUNWAY.zNear && state.z > RULER_RUNWAY.zFar;
     const gentle = state.speed < 165 && state.vy > -85;
-    if (onRunway && gentle) {
+    if ((onRunway && gentle) || (gentle && state.speed < 125)) {
+      // touchdown feel: shake + paper-dust puff scaled by how hard we arrived
+      state.shake = Math.min(1, 0.25 + Math.abs(state.vy) / 110 + Math.max(0, state.speed - 110) / 220);
+      spawnScraps(state, 16, 52);
       state.screen = 'landed';
-      state.grade = gradeLanding(state, true);
-    } else if (gentle && state.speed < 125) {
-      state.screen = 'landed';
-      state.grade = gradeLanding(state, false);
+      state.screenSinceT = state.t;
+      state.grade = gradeLanding(state, onRunway);
     } else {
       return crumple(state, onRunway
         ? 'TOO FAST FOR THE RULER RUNWAY — SKIDDED OFF THE DESK.'
@@ -197,7 +229,7 @@ export function stepFlight(state, input, dt) {
   // --- particles
   for (const s of state.scraps) {
     s.life -= dt; s.x += s.vx * dt; s.z += s.vz * dt;
-    s.y += s.vy * dt; s.vy -= 55 * dt; s.rot += dt * 4;
+    s.y += s.vy * dt; if (s.kind !== 'wind') s.vy -= 55 * dt; s.rot += dt * 4;
   }
   state.scraps = state.scraps.filter((s) => s.life > 0);
   return state;
@@ -205,6 +237,7 @@ export function stepFlight(state, input, dt) {
 
 function crumple(state, reason) {
   state.screen = 'crumpled';
+  state.screenSinceT = state.t;
   state.crumpleReason = reason;
   state.shake = 1;
   spawnScraps(state, 26, 60);
@@ -230,7 +263,6 @@ export function gradeLanding(state, onRunway) {
 export function startFlight(state) {
   const fresh = createFlight(state.seed);
   fresh.screen = 'flying';
-  fresh.banner = 'QUESTION A AHEAD — RIDE THE FAN WIND!';
-  fresh.bannerT = 3;
+  setBanner(fresh, 'QUESTION A AHEAD — RIDE THE FAN WIND!', 3);
   return fresh;
 }

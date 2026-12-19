@@ -25,10 +25,10 @@ function poseShot(name) {
   s.t = 7.3;
   if (name === 'cover') {
     Object.assign(s, {
-      screen: 'flying', x: -14, y: 268, z: 70, heading: 0.05, pitch: 0.13,
-      bank: -0.3, speed: 196, ringsAnswered: [], nextRing: 0,
-      banner: 'QUESTION A AHEAD — RIDE THE FAN WIND!', bannerT: 2.4,
-      inFanWind: true, fanName: 'FAN 5 · BEHIND YOU', logIndex: 0,
+      screen: 'flying', x: -24, y: 288, z: 470, heading: 0.04, pitch: 0.1,
+      bank: -0.22, speed: 196, ringsAnswered: [], nextRing: 0,
+      banner: 'QUESTION A AHEAD — RIDE THE FAN WIND!', bannerT: 2.4, bannerAge: 1,
+      inFanWind: true, windStrength: 0.62, fanName: 'FAN 5 · BEHIND YOU', logIndex: 0,
     });
   } else if (name === 'title') {
     Object.assign(s, { screen: 'title', x: 0, y: 290, z: 120, heading: 0.04, pitch: 0.06, bank: 0.18, speed: 175 });
@@ -36,7 +36,7 @@ function poseShot(name) {
     Object.assign(s, {
       screen: 'flying', x: 90, y: 378, z: -520, heading: 0.5, pitch: 0.1,
       bank: 0.46, speed: 232, ringsAnswered: ['A', 'B'], nextRing: 2,
-      banner: '', bannerT: 0, inFanWind: true, fanName: 'FAN 2 · TEACHER DESK', logIndex: 4,
+      banner: '', bannerT: 0, inFanWind: true, windStrength: 0.55, fanName: 'FAN 2 · TEACHER DESK', logIndex: 4,
     });
   } else if (name === 'landing') {
     Object.assign(s, {
@@ -100,11 +100,18 @@ function frame(now) {
       sound.chime(lastRings);
     }
     if (state.screen === 'crumpled' && lastScreen === 'flying') sound.crumple();
-    if (state.screen === 'landed' && lastScreen === 'flying') sound.chime(8);
+    if (state.screen === 'landed' && lastScreen === 'flying') { sound.thud(); sound.chime(8); }
     lastScreen = state.screen;
-    sound.update(state.speed / 300, state.inFanWind, state.stalled);
+    sound.update(state.speed / 300, state.inFanWind ? state.windStrength : 0, state.stalled);
   } else {
     state.t += dt;
+    // let touchdown/crumple shake and particles settle behind the plaque
+    state.shake = Math.max(0, state.shake - dt * 1.8);
+    for (const sc of state.scraps) {
+      sc.life -= dt; sc.x += sc.vx * dt; sc.z += sc.vz * dt;
+      sc.y += sc.vy * dt; if (sc.kind !== 'wind') sc.vy -= 55 * dt; sc.rot += dt * 4;
+    }
+    state.scraps = state.scraps.filter((sc) => sc.life > 0);
     // gentle idle drift behind the title / result plaques
     state.bank = Math.sin(state.t * 0.5) * 0.22;
     state.pitch = 0.05 + Math.sin(state.t * 0.7) * 0.05;

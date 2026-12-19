@@ -32,7 +32,13 @@ no talking*.
 
 `←→` / `A D` bank · `↑` / `W` climb · `↓` / `S` dive · mouse steers ·
 `R` fresh sheet of paper. Sound is procedural: paper wind that rises with
-speed, fan hum in the gust, ring chimes, a crumple.
+speed and gust strength, fan hum in the gust, ring chimes, a touchdown
+thud, a crumple. Game feel: wind streaks stream past the paper inside a
+gust (the FAN WIND plaque shows lift bars), a gold spark burst and
+expanding flash mark a correct answer, stall breathes a red vignette and
+sheds paper scraps, touchdown shakes and puffs in proportion to the
+arrival, the chase camera and gauge needles ease instead of snapping,
+and screens fade/slide between title, flight and the stamped grade.
 
 ## Run it
 

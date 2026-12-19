@@ -25,12 +25,24 @@ export class FanWindSound {
       hum.start();
     } catch { /* sound is a garnish, never a blocker */ }
   }
-  update(speed01, inFanWind, stalled) {
+  update(speed01, gust01, stalled) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.windGain.gain.setTargetAtTime(0.015 + speed01 * 0.11, t, 0.12);
-    this.windFilter.frequency.setTargetAtTime(420 + speed01 * 1100 + (stalled ? -160 : 0), t, 0.15);
-    this.fanGain.gain.setTargetAtTime(inFanWind ? 0.035 : 0.0, t, 0.2);
+    // wind swells with speed and with gust strength; stall flutter drops pitch
+    this.windGain.gain.setTargetAtTime(0.015 + speed01 * 0.11 + gust01 * 0.05, t, 0.12);
+    this.windFilter.frequency.setTargetAtTime(420 + speed01 * 1100 + gust01 * 380 + (stalled ? -160 : 0), t, 0.15);
+    this.fanGain.gain.setTargetAtTime(gust01 * 0.055, t, 0.2);
+  }
+  thud() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.32);
   }
   chime(step = 0) {
     if (!this.ctx) return;
