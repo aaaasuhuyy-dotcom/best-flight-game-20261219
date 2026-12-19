@@ -118,7 +118,7 @@ export function renderFlight(ctx, state, W, H) {
   for (const p of PENCIL_TOWERS) objects.push({ z: dist(state, p.x, p.z), draw: () => drawPencil(ctx, P, p) });
   objects.push({ z: dist(state, MUG.x, MUG.z), draw: () => drawMug(ctx, P, state) });
   objects.push({ z: dist(state, APPLE.x, APPLE.z), draw: () => drawApple(ctx, P) });
-  for (const fan of DESK_FANS) objects.push({ z: dist(state, fan.x, fan.z), draw: () => drawFan(ctx, P, fan, state) });
+  for (const fan of DESK_FANS) objects.push({ z: dist(state, fan.x, fan.z), draw: () => drawFan(ctx, P, fan, state, W, H) });
   ANSWER_RINGS.forEach((ring, i) => objects.push({ z: dist(state, ring.x, ring.z), draw: () => drawRing(ctx, P, ring, i, state) }));
   objects.sort((a, b) => b.z - a.z);
   for (const o of objects) o.draw();
@@ -151,16 +151,16 @@ function drawWalls(ctx, P, W, H, state) {
   poly(ctx, nw, '#f3e2b8');
   const bb = [P(-560, 190, ROOM.minZ + 4), P(560, 190, ROOM.minZ + 4), P(560, 540, ROOM.minZ + 4), P(-560, 540, ROOM.minZ + 4)];
   if (poly(ctx, bb, '#24584f', '#8a5a33', 6)) {
-    const c = P(0, 430, ROOM.minZ + 6);
+    const c = P(0, 398, ROOM.minZ + 6);
     if (c && c.scale > 0.12) {
       const s = Math.min(46, 105 * c.scale);
       text(ctx, 'FINAL EXAM', c.x, c.y, s, '#fdf6e3');
       // Small chalk lines only when close enough to read; from afar they
       // stacked into unreadable clutter behind the target ring.
       if (c.scale > 0.62) {
-        const c2 = P(0, 320, ROOM.minZ + 6);
+        const c2 = P(0, 292, ROOM.minZ + 6);
         text(ctx, 'no talking · eyes on your own paper', c2.x, c2.y, s * 0.42, '#cfe8dd', 'center', '400', '"Comic Sans MS", cursive');
-        const c3 = P(0, 245, ROOM.minZ + 6);
+        const c3 = P(0, 222, ROOM.minZ + 6);
         text(ctx, 'Q1–Q8: fly through the answer rings → land on the ruler', c3.x, c3.y, s * 0.4, '#ffe9a8', 'center', '700');
       }
     }
@@ -329,16 +329,43 @@ function drawApple(ctx, P) {
   ctx.fillStyle = '#2e9e6b'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
 }
 
-function drawFan(ctx, P, fan, state) {
+// A fan the camera is practically inside (FAN 5 behind the start line)
+// must not swallow a corner of the frame: fade it out as it looms.
+export function nearFanFade(scale) {
+  if (scale <= 1.05) return 1;
+  return Math.max(0.16, 1 - (scale - 1.05) * 0.85);
+}
+// Gust-cone edge shimmer: the boundary of the free lift breathes, so
+// entering/leaving the cone reads before the HUD lamp flips.
+export function gustShimmer(t, phase) {
+  return 0.13 + 0.09 * Math.sin(t * 6 + phase * 3);
+}
+
+function drawFan(ctx, P, fan, state, W, H) {
   const headY = 235;
   const base = P(fan.x, 0, fan.z), head = P(fan.x, headY, fan.z);
   if (!base || !head) return;
+  const fade = nearFanFade(head.scale);
+  ctx.save();
+  ctx.globalAlpha = fade;
   // gust cone first (behind the fan head): translucent spiral stream
   const dir = fanGustDir(fan, state.t);
   const gx = Math.sin(dir), gz = -Math.cos(dir);
   const endX = fan.x + gx * 720, endZ = fan.z + gz * 720;
   const conePts = [P(fan.x, headY, fan.z), P(endX - gz * 190, 60, endZ + gx * 190), P(endX, 300, endZ), P(endX + gz * 190, 60, endZ - gx * 190)];
   poly(ctx, conePts, 'rgba(140,220,235,0.16)');
+  if (conePts.every((pt) => pt)) {
+    ctx.beginPath();
+    ctx.moveTo(conePts[0].x, conePts[0].y);
+    for (let i = 1; i < conePts.length; i++) ctx.lineTo(conePts[i].x, conePts[i].y);
+    ctx.closePath();
+    ctx.setLineDash([16, 12]);
+    ctx.lineDashOffset = -state.t * 46;
+    ctx.strokeStyle = `rgba(255,255,255,${gustShimmer(state.t, fan.phase)})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   // spiral wind streaks travelling down the cone
   ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   for (let i = 0; i < 10; i++) {
@@ -351,7 +378,8 @@ function drawFan(ctx, P, fan, state) {
   }
   // stand + head cage + spinning blades
   line(ctx, base, head, INK, Math.max(3, 14 * base.scale));
-  const r = Math.min(118, Math.max(12, 108 * head.scale));
+  let r = Math.min(118, Math.max(12, 108 * head.scale));
+  if (head.scale > 1.05) r *= Math.max(0.7, 1 - (head.scale - 1.05) * 0.2);
   ctx.beginPath(); ctx.ellipse(base.x, base.y, r * 0.75, r * 0.2, 0, 0, Math.PI * 2);
   ctx.fillStyle = TEAL; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
   ctx.beginPath(); ctx.arc(head.x, head.y, r, 0, Math.PI * 2);
@@ -368,7 +396,22 @@ function drawFan(ctx, P, fan, state) {
   }
   ctx.beginPath(); ctx.arc(head.x, head.y, r * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = MUSTARD; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-  if (head.scale > 1.5) text(ctx, fan.name, head.x, head.y + r + 18, Math.min(20, 28 * head.scale), INK);
+  // No world fan labels: they landed half-occluded behind books, clipped
+  // at frame edges, or under the bottom plaques. The HUD FAN WIND
+  // plaque names the gust you are actually riding — that is the label
+  // that matters for the energy mechanic.
+  void W; void H;
+  ctx.restore();
+}
+
+// Target-ring pulse grows (amplitude + tempo) as the paper closes in,
+// so proximity to the next question is felt, not just read off the HUD.
+export function targetRingPulse(state, ring) {
+  const d = Math.hypot(state.x - ring.x, state.y - ring.y, state.z - ring.z);
+  const closeness = Math.min(1, Math.max(0, 1 - d / 900));
+  const amp = 0.025 + closeness * 0.085;
+  const freq = 3.2 + closeness * 3.4;
+  return { pulse: 1 + Math.sin(state.t * freq) * amp, amp, freq, closeness, d };
 }
 
 function drawRing(ctx, P, ring, index, state) {
@@ -389,12 +432,12 @@ function drawRing(ctx, P, ring, index, state) {
       ctx.fillRect(c.x - r * 0.32, top.y, r * 0.64, bot.y - top.y);
     }
   }
-  const pulse = isNext ? 1 + Math.sin(state.t * 4) * 0.045 : 1;
+  const pulse = isNext ? targetRingPulse(state, ring).pulse : 1;
   if (isNext) {
     // Thumbnail-proof target: a coral halo ring outside the gold one,
     // breathing outward, so the next question reads at 25% size against
     // cream paper, green blackboard or sky alike. Gold alone washed out.
-    const haloR = r * pulse * (1.16 + 0.05 * Math.sin(state.t * 4));
+    const haloR = r * pulse * 1.16;
     ctx.beginPath(); ctx.arc(c.x, c.y, haloR, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(228,87,46,0.9)';
     ctx.lineWidth = Math.max(5, r * 0.1);
@@ -408,22 +451,26 @@ function drawRing(ctx, P, ring, index, state) {
     ctx.stroke();
   }
   ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse, 0, Math.PI * 2);
-  ctx.strokeStyle = answered ? 'rgba(46,158,107,0.85)' : isNext ? MUSTARD : 'rgba(242,182,60,0.55)';
-  ctx.lineWidth = Math.max(4, r * (isNext ? 0.17 : 0.13));
+  // Non-target rings are faint course markers only: at full gold they
+  // stacked into a clutter of circles over the blackboard and glider.
+  ctx.strokeStyle = answered ? 'rgba(46,158,107,0.55)' : isNext ? MUSTARD : 'rgba(242,182,60,0.20)';
+  ctx.lineWidth = Math.max(2.5, r * (isNext ? 0.17 : 0.06));
   ctx.shadowColor = isNext ? 'rgba(242,182,60,0.95)' : 'transparent';
   ctx.shadowBlur = isNext ? 34 : 0;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse * 0.86, 0, Math.PI * 2);
-  ctx.strokeStyle = answered ? 'rgba(46,158,107,0.5)' : 'rgba(255,255,255,0.75)';
-  ctx.lineWidth = Math.max(2, r * 0.045);
-  ctx.stroke();
-  // letter plaque on top of the ring — only when near enough to read,
-  // so distant rings stay clean gold circles instead of label clutter
-  if (r < 54 && !isNext) return;
+  if (isNext || answered) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse * 0.86, 0, Math.PI * 2);
+    ctx.strokeStyle = answered ? 'rgba(46,158,107,0.35)' : 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = Math.max(2, r * 0.045);
+    ctx.stroke();
+  }
+  // Letter plaque on the TARGET ring only. Other letters live in the
+  // HUD question chips; world labels for all eight was pure clutter.
+  if (!isNext) return;
   const pw = Math.max(30, r * 0.62), ph = pw * 0.72;
-  plaque(ctx, c.x - pw / 2, c.y - r * pulse - ph * 0.72, pw, ph, answered ? '#2e9e6b' : isNext ? CORAL : CREAM, INK, 9);
-  text(ctx, answered ? '✓' : ring.letter, c.x, c.y - r * pulse - ph * 0.36, ph * 0.66, answered || isNext ? '#fff' : INK);
+  plaque(ctx, c.x - pw / 2, c.y - r * pulse - ph * 0.72, pw, ph, CORAL, INK, 9);
+  text(ctx, ring.letter, c.x, c.y - r * pulse - ph * 0.36, ph * 0.66, '#fff');
   // (no QUESTION caption under the ring: plaque + chips + banner say it)
 }
 
@@ -477,18 +524,52 @@ export function paperFlutter(state) {
   };
 }
 
+// Visual springs for the glider body: roll and pitch chase the flight
+// state with a soft lag and a whisper of overshoot, so banking feels
+// like paper flexing, not a sprite rotating. Pure + unit-checkable.
+export function stepSpring(spring, target, dt, stiffness = 36, damping = 9.5) {
+  const h = Math.min(Math.max(dt, 0), 0.05);
+  spring.vel += ((target - spring.value) * stiffness - spring.vel * damping) * h;
+  spring.value += spring.vel * h;
+  return spring;
+}
+// Gentle pitch bob: climbing lifts the paper in frame, diving drops it.
+export function pitchBob(state, visualPitch) {
+  return Math.sin(state.t * 2.1) * paperFlutter(state).bob - visualPitch * 30;
+}
+// Touchdown settle: the sheet compresses, rebounds once, rests.
+export function settleBounce(age) {
+  if (age < 0 || age > 1.6) return 0;
+  return Math.sin(age * 11) * Math.exp(-age * 3) * 9;
+}
+const gliderVisual = { bank: { value: null, vel: 0 }, pitch: { value: null, vel: 0 }, t: -1 };
+function visualAngles(state) {
+  const dt = state.t - gliderVisual.t;
+  if (gliderVisual.bank.value === null || dt < 0 || dt > 0.5) {
+    gliderVisual.bank = { value: state.bank, vel: 0 };
+    gliderVisual.pitch = { value: state.pitch, vel: 0 };
+  } else if (dt > 0) {
+    stepSpring(gliderVisual.bank, state.bank, dt);
+    stepSpring(gliderVisual.pitch, state.pitch, dt, 30, 9);
+  }
+  gliderVisual.t = state.t;
+  return gliderVisual;
+}
+
 // The aircraft in frame: a folded exam paper with a real cockpit —
 // teal canopy, pilot with a coral scarf, paperclip gear, ruled lines
 // and a red grade stamp on the wing. Instruments are the dashboard.
 function drawPaperGlider(ctx, P, state, W, H) {
   const fl = paperFlutter(state);
+  const vis = visualAngles(state);
   const cx = W / 2;
-  const cy = H * 0.545 + Math.sin(state.t * 2.1) * fl.bob;
+  const settle = state.screen === 'landed' ? settleBounce(state.t - (state.screenSinceT || 0)) : 0;
+  const cy = H * 0.545 + pitchBob(state, vis.pitch.value) + settle;
   const size = 205; // half wingspan in px
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(-state.bank * 0.62);
-  const pitchSquash = 1 - Math.abs(state.pitch) * 0.35;
+  ctx.rotate(-vis.bank.value * 0.62);
+  const pitchSquash = 1 - Math.abs(vis.pitch.value) * 0.35;
   ctx.scale(1, pitchSquash);
   const flap = Math.sin(state.t * fl.freq) * fl.amp;
   // left wing (folded exam paper)
@@ -573,7 +654,7 @@ function drawHud(ctx, state, W, H) {
     if (label) text(ctx, label[1], x, 90, 17, '#fdf6e3');
   }
   // question progress chips
-  const chipY = 112;
+  const chipY = 110;
   text(ctx, `QUESTIONS ${state.ringsAnswered.length}/${RING_COUNT}`, W / 2, chipY, 20, INK);
   ANSWER_RINGS.forEach((ring, i) => {
     const x = W / 2 + (i - (RING_COUNT - 1) / 2) * 44;
@@ -592,8 +673,8 @@ function drawHud(ctx, state, W, H) {
     ctx.save(); ctx.globalAlpha = fade;
     // Tucked just under the question chips: at its old height the banner
     // sat on the blackboard title and the target ring's plaque.
-    plaque(ctx, W / 2 - w / 2, 186 - 24 * pop, w, 48 * pop, MUSTARD, INK, 14);
-    fitText(ctx, state.banner, W / 2, 186, 25 * pop, w - 36, INK);
+    plaque(ctx, W / 2 - w / 2, 182 - 23 * pop, w, 46 * pop, MUSTARD, INK, 14);
+    fitText(ctx, state.banner, W / 2, 182, 25 * pop, w - 36, INK);
     ctx.restore();
   }
   // stall warning, flashing
@@ -617,9 +698,9 @@ function drawHud(ctx, state, W, H) {
     fitText(ctx, state.fanName, 172, 153, 15, 280, '#d8f3e3');
   }
   // teacher's log, bottom left; controls, bottom right
-  plaque(ctx, 22, H - 62, 338, 44, 'rgba(253,246,227,0.94)', INK, 10);
+  plaque(ctx, 22, H - 62, 338, 44, 'rgba(253,246,227,0.97)', INK, 10);
   fitText(ctx, TEACHER_LOG_LINES[state.logIndex], 36, H - 39, 16, 312, INK, 'left', '700', '"Comic Sans MS", cursive');
-  plaque(ctx, W - 360, H - 62, 338, 44, 'rgba(34,48,74,0.9)', INK, 10);
+  plaque(ctx, W - 360, H - 62, 338, 44, 'rgba(34,48,74,0.97)', INK, 10);
   text(ctx, '←→ bank · ↑ climb · ↓ dive', W - 191, H - 39, 18, '#fdf6e3');
 }
 
