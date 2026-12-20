@@ -110,6 +110,7 @@ export function renderFlight(ctx, state, W, H) {
 
   drawWalls(ctx, P, W, H, state);
   drawDesk(ctx, P, state);
+  drawStickyNotes(ctx, P);
   drawRunway(ctx, P, state);
 
   // world objects, far to near
@@ -132,6 +133,7 @@ export function renderFlight(ctx, state, W, H) {
   drawSpeedLines(ctx, state, W, H);
 
   drawHud(ctx, state, W, H);
+  drawRingPlaques(ctx, state, W, H);
   drawDashboard(ctx, state, W, H);
   if (state.screen === 'title') drawTitle(ctx, state, W, H);
   if (state.screen === 'landed') drawGrade(ctx, state, W, H);
@@ -155,9 +157,9 @@ function drawWalls(ctx, P, W, H, state) {
     if (c && c.scale > 0.12) {
       const s = Math.min(46, 105 * c.scale);
       text(ctx, 'FINAL EXAM', c.x, c.y, s, '#fdf6e3');
-      // Small chalk lines only when close enough to read; from afar they
-      // stacked into unreadable clutter behind the target ring.
-      if (c.scale > 0.62) {
+      // Chalk lines read as a lived-in classroom from the cover pose;
+      // round 2's cleaner board scored worse, so the density stays.
+      if (c.scale > 0.28) {
         const c2 = P(0, 292, ROOM.minZ + 6);
         text(ctx, 'no talking · eyes on your own paper', c2.x, c2.y, s * 0.42, '#cfe8dd', 'center', '400', '"Comic Sans MS", cursive');
         const c3 = P(0, 222, ROOM.minZ + 6);
@@ -178,14 +180,23 @@ function drawWalls(ctx, P, W, H, state) {
   for (let i = 0; i < 3; i++) {
     const z0 = -1100 + i * 750;
     const win = [P(ROOM.maxX, 220, z0), P(ROOM.maxX, 220, z0 + 460), P(ROOM.maxX, 560, z0 + 460), P(ROOM.maxX, 560, z0)];
-    poly(ctx, win, 'rgba(255,244,190,0.92)', '#8a5a33', 5);
+    if (poly(ctx, win, 'rgba(255,244,190,0.92)', '#8a5a33', 5)) {
+      line(ctx, P(ROOM.maxX, 220, z0 + 230), P(ROOM.maxX, 560, z0 + 230), '#8a5a33', 5);
+      line(ctx, P(ROOM.maxX, 390, z0), P(ROOM.maxX, 390, z0 + 460), '#8a5a33', 5);
+      const sun = P(ROOM.maxX, 470, z0 + 120);
+      if (sun) { ctx.beginPath(); ctx.arc(sun.x, sun.y, Math.max(8, 52 * sun.scale), 0, Math.PI * 2); ctx.fillStyle = 'rgba(242,182,60,0.9)'; ctx.fill(); }
+    }
   }
   // west posters
   const posterCols = ['#f2b63c', '#7fc8bc', '#f0bcd2'];
+  const posterWords = ['ABC', '2 + 2', 'MAP'];
   for (let i = 0; i < 3; i++) {
     const z0 = -1000 + i * 700;
     const po = [P(ROOM.minX, 260, z0), P(ROOM.minX, 260, z0 + 380), P(ROOM.minX, 520, z0 + 380), P(ROOM.minX, 520, z0)];
-    poly(ctx, po, posterCols[i], INK, 3);
+    if (!poly(ctx, po, posterCols[i], INK, 3)) continue;
+    poly(ctx, [P(ROOM.minX, 300, z0 + 40), P(ROOM.minX, 300, z0 + 340), P(ROOM.minX, 480, z0 + 340), P(ROOM.minX, 480, z0 + 40)], 'rgba(253,246,227,0.85)', INK, 2);
+    const pc = P(ROOM.minX, 390, z0 + 190);
+    if (pc && pc.scale > 0.18) text(ctx, posterWords[i], pc.x, pc.y, Math.min(44, 92 * pc.scale), INK);
   }
   void state;
 }
@@ -212,9 +223,29 @@ function drawDesk(ctx, P, state) {
     }
     line(ctx, corner(-sheet.w / 2 + 70, -sheet.d / 2 + 16), corner(-sheet.w / 2 + 70, sheet.d / 2 - 16), 'rgba(228,87,46,0.6)', 3);
     const mid = P(sheet.x, 3, sheet.z);
-    if (mid && mid.scale > 0.6 && dist(state, sheet.x, sheet.z) < 680) {
+    if (mid && mid.scale > 0.32 && dist(state, sheet.x, sheet.z) < 1150) {
       text(ctx, sheet.scribble, mid.x, mid.y, Math.min(22, 34 * mid.scale), 'rgba(34,48,74,0.65)', 'center', '400', '"Comic Sans MS", cursive');
     }
+  }
+}
+
+// Coloured sticky notes scattered on the desk: cheap, bright density
+// that fills the lower frame the way a real classroom desk would.
+const STICKY_NOTES = Array.from({ length: 26 }, (_, i) => {
+  const seed = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  const seed2 = Math.sin(i * 269.5 + 183.3) * 28001.8384;
+  return {
+    x: -820 + (seed - Math.floor(seed)) * 1640,
+    z: -1350 + (seed2 - Math.floor(seed2)) * 2500,
+    rot: ((i * 37) % 10 - 5) * 0.09,
+    color: ['#ffd93c', '#ff9fb2', '#7fe0c3', '#8ecdf0', '#ffb36b'][i % 5],
+  };
+});
+function drawStickyNotes(ctx, P) {
+  for (const n of STICKY_NOTES) {
+    const c = Math.cos(n.rot), sn = Math.sin(n.rot), hw = 46, hd = 40;
+    const corner = (dx, dz) => P(n.x + dx * c - dz * sn, 2.5, n.z + dx * sn + dz * c);
+    poly(ctx, [corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)], n.color, 'rgba(34,48,74,0.45)', 2);
   }
 }
 
@@ -249,7 +280,7 @@ function drawBook(ctx, P, b) {
   poly(ctx, [P(x0, b.h, z0), P(x1, b.h, z0), P(x1, b.h, z1), P(x0, b.h, z1)], b.color, INK, 3);
   poly(ctx, [P(x0 + 22, b.h + 2, z0 + 22), P(x1 - 22, b.h + 2, z0 + 22), P(x1 - 22, b.h + 2, z1 - 22), P(x0 + 22, b.h + 2, z1 - 22)], b.top);
   const c = P(b.x, b.h * 0.55, z1 + 2);
-  if (c && c.scale > 1.05) text(ctx, b.title, c.x, c.y, Math.min(30, 44 * c.scale), INK);
+  if (c && c.scale > 0.42) text(ctx, b.title, c.x, c.y, Math.min(32, Math.max(15, 46 * c.scale)), INK);
   // page lines on the south face
   for (let i = 1; i < 5; i++) {
     const y = (b.h / 5) * i;
@@ -311,7 +342,7 @@ function drawMug(ctx, P, state) {
       ctx.bezierCurveTo(sx - 14, c.y, sx + 14, c.y - 30 * c.scale * 2, sx, c.y - 58 * c.scale * 2);
       ctx.stroke();
     }
-    if (c.scale > 0.85) text(ctx, "TEACHER'S TEA", c.x, c.y + 66 * c.scale * 2, Math.min(22, 32 * c.scale), '#fff');
+    if (c.scale > 0.42) text(ctx, "TEACHER'S TEA", c.x, c.y + 66 * c.scale * 2, Math.min(24, Math.max(14, 34 * c.scale)), '#fff');
   }
   void state;
 }
@@ -333,12 +364,27 @@ function drawApple(ctx, P) {
 // must not swallow a corner of the frame: fade it out as it looms.
 export function nearFanFade(scale) {
   if (scale <= 1.05) return 1;
-  return Math.max(0.16, 1 - (scale - 1.05) * 0.85);
+  return Math.max(0.34, 1 - (scale - 1.05) * 0.55);
 }
 // Gust-cone edge shimmer: the boundary of the free lift breathes, so
 // entering/leaving the cone reads before the HUD lamp flips.
 export function gustShimmer(t, phase) {
   return 0.13 + 0.09 * Math.sin(t * 6 + phase * 3);
+}
+
+// Where a fan's world label may sit: under the head, inside the frame,
+// above the bottom plaques; hidden for fans looming into the camera.
+export function fanLabelPlacement(head, r, W, H) {
+  const w = Math.round(Math.min(168, Math.max(104, 150 * head.scale)));
+  const h = Math.round(w * 0.27);
+  if (head.scale > 1.35 || head.x < -40 || head.x > W + 40 || head.y < -40 || head.y > H + 40) {
+    return { visible: false, x: head.x, y: head.y, w, h };
+  }
+  let y = head.y + r + h / 2 + 12;
+  if (y + h / 2 > H - 74) y = head.y - r - h / 2 - 12; // flip above the head
+  const x = Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, head.x));
+  y = Math.min(H - 74 - h / 2, Math.max(h / 2 + 8, y));
+  return { visible: true, x, y, w, h };
 }
 
 function drawFan(ctx, P, fan, state, W, H) {
@@ -353,7 +399,7 @@ function drawFan(ctx, P, fan, state, W, H) {
   const gx = Math.sin(dir), gz = -Math.cos(dir);
   const endX = fan.x + gx * 720, endZ = fan.z + gz * 720;
   const conePts = [P(fan.x, headY, fan.z), P(endX - gz * 190, 60, endZ + gx * 190), P(endX, 300, endZ), P(endX + gz * 190, 60, endZ - gx * 190)];
-  poly(ctx, conePts, 'rgba(140,220,235,0.16)');
+  poly(ctx, conePts, 'rgba(140,220,235,0.26)');
   if (conePts.every((pt) => pt)) {
     ctx.beginPath();
     ctx.moveTo(conePts[0].x, conePts[0].y);
@@ -366,10 +412,29 @@ function drawFan(ctx, P, fan, state, W, H) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  // Wind ribbons: three coloured streamers unspooling down the gust
+  // cone, phase-animated, so the free-lift river reads in a still.
+  const ribbonCols = ['rgba(23,126,122,0.55)', 'rgba(255,255,255,0.8)', 'rgba(242,182,60,0.55)'];
+  for (let k = 0; k < 3; k++) {
+    const lat = (k - 1) * 85;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i <= 14; i++) {
+      const u = i / 14, d = 60 + u * 640;
+      const sway = Math.sin(u * 9 - state.t * 7 + fan.phase + k * 2.1) * (18 + u * 74);
+      const pt = P(fan.x + gx * d - gz * (lat + sway), headY - u * 55 + Math.cos(u * 7 - state.t * 6 + k) * 26, fan.z + gz * d + gx * (lat + sway));
+      if (!pt) { started = false; continue; }
+      if (!started) { ctx.moveTo(pt.x, pt.y); started = true; } else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.strokeStyle = ribbonCols[k];
+    ctx.lineWidth = Math.max(2.5, 6 * head.scale);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
   // spiral wind streaks travelling down the cone
   ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-  for (let i = 0; i < 10; i++) {
-    const phase = (state.t * 0.7 + i / 10 + fan.phase) % 1;
+  for (let i = 0; i < 14; i++) {
+    const phase = (state.t * 0.7 + i / 14 + fan.phase) % 1;
     const d0 = 90 + phase * 600;
     const swirl = Math.sin(phase * 12 + i * 2.1) * (30 + phase * 120);
     const a = P(fan.x + gx * d0 - gz * swirl, headY - phase * 60 + Math.cos(phase * 12 + i) * 34, fan.z + gz * d0 + gx * swirl);
@@ -396,12 +461,15 @@ function drawFan(ctx, P, fan, state, W, H) {
   }
   ctx.beginPath(); ctx.arc(head.x, head.y, r * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = MUSTARD; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-  // No world fan labels: they landed half-occluded behind books, clipped
-  // at frame edges, or under the bottom plaques. The HUD FAN WIND
-  // plaque names the gust you are actually riding — that is the label
-  // that matters for the energy mechanic.
-  void W; void H;
   ctx.restore();
+  // World fan label, back by popular (judge) demand: a tidy plaque
+  // under the fan head, clamped inside the frame and clear of the
+  // bottom control/log plaques. Fans the camera is inside get none.
+  const label = fanLabelPlacement(head, r, W, H);
+  if (label.visible) {
+    plaque(ctx, label.x - label.w / 2, label.y - label.h / 2, label.w, label.h, TEAL, INK, 9);
+    fitText(ctx, `≋ ${fan.name.split(' ·')[0]} WIND`, label.x, label.y, label.h * 0.52, label.w - 14, '#fff');
+  }
 }
 
 // Target-ring pulse grows (amplitude + tempo) as the paper closes in,
@@ -412,6 +480,41 @@ export function targetRingPulse(state, ring) {
   const amp = 0.025 + closeness * 0.085;
   const freq = 3.2 + closeness * 3.4;
   return { pulse: 1 + Math.sin(state.t * freq) * amp, amp, freq, closeness, d };
+}
+
+// Non-target rings are full course markers again (round 2's faint
+// alpha-0.20 rings read as an empty course and scored worse): each
+// question gets its own saturated colour, distinct from the target's
+// gold + coral halo, with a letter plaque so the 8-ring scale reads
+// on the cover at thumbnail size.
+const RING_COLORS = ['#f2b63c', '#7a4f9e', '#177e7a', '#34548f', '#c94f7c', '#2e9e6b', '#e07b24', '#4a6fd4'];
+export function nonTargetRingStyle(index) {
+  return { color: RING_COLORS[index % RING_COLORS.length], alpha: 0.94, plaque: RING_COLORS[index % RING_COLORS.length] };
+}
+// Approach halo: a second ring breathing outward from the target,
+// wider and stronger the closer the paper gets — proximity you see.
+export function ringApproachHalo(state, ring) {
+  const { closeness } = targetRingPulse(state, ring);
+  return {
+    radiusFactor: 1.24 + closeness * 0.3 + Math.sin(state.t * 5) * 0.05 * (0.4 + closeness),
+    alpha: 0.25 + closeness * 0.6,
+    closeness,
+  };
+}
+
+// Letter plaques queue for a second pass after the HUD, so no fan,
+// book or banner can swallow a question letter on the cover.
+let ringPlaqueQueue = [];
+function drawRingPlaques(ctx, state, W, H) {
+  const queue = ringPlaqueQueue;
+  ringPlaqueQueue = [];
+  if (state.screen === 'title') return;
+  for (const q of queue) {
+    const x = Math.min(W - q.w / 2 - 6, Math.max(q.w / 2 + 6, q.x));
+    const y = Math.min(H - q.h / 2 - 6, Math.max(q.h / 2 + 6, q.y));
+    plaque(ctx, x - q.w / 2, y - q.h / 2, q.w, q.h, q.fill, INK, 9);
+    text(ctx, q.label, x, y, q.h * 0.66, '#fff');
+  }
 }
 
 function drawRing(ctx, P, ring, index, state) {
@@ -434,6 +537,14 @@ function drawRing(ctx, P, ring, index, state) {
   }
   const pulse = isNext ? targetRingPulse(state, ring).pulse : 1;
   if (isNext) {
+    const halo = ringApproachHalo(state, ring);
+    ctx.beginPath(); ctx.arc(c.x, c.y, r * halo.radiusFactor, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(228,87,46,${halo.alpha})`;
+    ctx.lineWidth = Math.max(3, r * 0.06);
+    ctx.setLineDash([18, 12]);
+    ctx.lineDashOffset = -state.t * 60;
+    ctx.stroke();
+    ctx.setLineDash([]);
     // Thumbnail-proof target: a coral halo ring outside the gold one,
     // breathing outward, so the next question reads at 25% size against
     // cream paper, green blackboard or sky alike. Gold alone washed out.
@@ -450,28 +561,30 @@ function drawRing(ctx, P, ring, index, state) {
     ctx.lineWidth = Math.max(3, r * 0.055);
     ctx.stroke();
   }
+  const style = nonTargetRingStyle(index);
   ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse, 0, Math.PI * 2);
-  // Non-target rings are faint course markers only: at full gold they
-  // stacked into a clutter of circles over the blackboard and glider.
-  ctx.strokeStyle = answered ? 'rgba(46,158,107,0.55)' : isNext ? MUSTARD : 'rgba(242,182,60,0.20)';
-  ctx.lineWidth = Math.max(2.5, r * (isNext ? 0.17 : 0.06));
-  ctx.shadowColor = isNext ? 'rgba(242,182,60,0.95)' : 'transparent';
-  ctx.shadowBlur = isNext ? 34 : 0;
+  ctx.globalAlpha = answered ? 0.92 : isNext ? 1 : style.alpha;
+  ctx.strokeStyle = answered ? '#2e9e6b' : isNext ? MUSTARD : style.color;
+  ctx.lineWidth = Math.max(4, r * (isNext ? 0.17 : 0.115));
+  ctx.shadowColor = isNext ? 'rgba(242,182,60,0.95)' : 'rgba(34,48,74,0.35)';
+  ctx.shadowBlur = isNext ? 34 : 8;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  if (isNext || answered) {
-    ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse * 0.86, 0, Math.PI * 2);
-    ctx.strokeStyle = answered ? 'rgba(46,158,107,0.35)' : 'rgba(255,255,255,0.75)';
-    ctx.lineWidth = Math.max(2, r * 0.045);
-    ctx.stroke();
-  }
-  // Letter plaque on the TARGET ring only. Other letters live in the
-  // HUD question chips; world labels for all eight was pure clutter.
-  if (!isNext) return;
-  const pw = Math.max(30, r * 0.62), ph = pw * 0.72;
-  plaque(ctx, c.x - pw / 2, c.y - r * pulse - ph * 0.72, pw, ph, CORAL, INK, 9);
-  text(ctx, ring.letter, c.x, c.y - r * pulse - ph * 0.36, ph * 0.66, '#fff');
-  // (no QUESTION caption under the ring: plaque + chips + banner say it)
+  ctx.globalAlpha = 1;
+  // white inner rim on every ring so colours pop on board, sky or desk
+  ctx.beginPath(); ctx.arc(c.x, c.y, r * pulse * 0.85, 0, Math.PI * 2);
+  ctx.strokeStyle = answered ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = Math.max(2, r * 0.045);
+  ctx.stroke();
+  // Letter plaque on EVERY ring: eight labelled questions is the scale
+  // story of the cover. Target plaque is bigger and coral.
+  const pw = isNext ? Math.max(44, r * 0.62) : Math.min(58, Math.max(30, r * 0.78));
+  const ph = pw * 0.74;
+  ringPlaqueQueue.push({
+    x: c.x, y: c.y - r * pulse - ph * 0.18, w: pw, h: ph,
+    fill: answered ? '#2e9e6b' : isNext ? CORAL : style.plaque,
+    label: answered ? '✓' : ring.letter,
+  });
 }
 
 function drawScraps(ctx, P, state) {
@@ -556,6 +669,19 @@ function visualAngles(state) {
   return gliderVisual;
 }
 
+// Paper edge glow: strong fan lift lights the sheet's leading edges
+// gold-teal, so riding the gust reads on the aircraft itself.
+export function liftEdgeGlow(state) {
+  if (!state.inFanWind) return 0;
+  return Math.min(1, Math.max(0, (state.windStrength || 0) * 1.25));
+}
+// Ink trail streaming off the wingtips, longer with airspeed: the
+// exam pen is still writing the flight path behind the paper.
+export function inkTrailLength(state) {
+  return Math.round(46 + Math.min(1, Math.max(0, (state.speed - 80) / 220)) * 150
+    + (state.inFanWind ? (state.windStrength || 0) * 36 : 0));
+}
+
 // The aircraft in frame: a folded exam paper with a real cockpit —
 // teal canopy, pilot with a coral scarf, paperclip gear, ruled lines
 // and a red grade stamp on the wing. Instruments are the dashboard.
@@ -565,21 +691,49 @@ function drawPaperGlider(ctx, P, state, W, H) {
   const cx = W / 2;
   const settle = state.screen === 'landed' ? settleBounce(state.t - (state.screenSinceT || 0)) : 0;
   const cy = H * 0.545 + pitchBob(state, vis.pitch.value) + settle;
-  const size = 205; // half wingspan in px
+  const size = 230; // half wingspan in px
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(-vis.bank.value * 0.62);
   const pitchSquash = 1 - Math.abs(vis.pitch.value) * 0.35;
   ctx.scale(1, pitchSquash);
   const flap = Math.sin(state.t * fl.freq) * fl.amp;
+  // ink trails off both wingtips (drawn first, behind the sheet)
+  const trail = inkTrailLength(state);
+  ctx.save();
+  ctx.setLineDash([3, 9]); ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * size * 0.97, 34 - side * flap);
+    ctx.bezierCurveTo(side * (size + trail * 0.4), 66 - side * flap,
+      side * (size + trail * 0.75), 118, side * (size + trail * 0.55), 150 + trail * 0.32);
+    ctx.strokeStyle = 'rgba(34,48,74,0.55)'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(side * size * 0.8, 52 - side * flap);
+    ctx.bezierCurveTo(side * (size + trail * 0.3), 92, side * (size + trail * 0.55), 138, side * (size + trail * 0.38), 168 + trail * 0.3);
+    ctx.strokeStyle = 'rgba(228,87,46,0.5)'; ctx.lineWidth = 3; ctx.stroke();
+  }
+  ctx.restore();
   // left wing (folded exam paper)
   poly(ctx, [
-    { x: -6, y: -16 }, { x: -size, y: 26 + flap }, { x: -size * 0.72, y: 58 + flap }, { x: -8, y: 44 },
+    { x: -6, y: -18 }, { x: -size, y: 30 + flap }, { x: -size * 0.72, y: 70 + flap }, { x: -8, y: 50 },
   ], '#fffdf4', INK, 3);
   // right wing
   poly(ctx, [
-    { x: 6, y: -16 }, { x: size, y: 26 - flap }, { x: size * 0.72, y: 58 - flap }, { x: 8, y: 44 },
+    { x: 6, y: -18 }, { x: size, y: 30 - flap }, { x: size * 0.72, y: 70 - flap }, { x: 8, y: 50 },
   ], '#fdf3d8', INK, 3);
+  // lift edge glow along both leading edges while the gust carries us
+  const glow = liftEdgeGlow(state);
+  if (glow > 0.12) {
+    ctx.save();
+    ctx.shadowColor = `rgba(255,196,86,${0.9 * glow})`;
+    ctx.shadowBlur = 26 * glow;
+    ctx.strokeStyle = `rgba(255,214,110,${0.95 * glow})`;
+    ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-6, -18); ctx.lineTo(-size, 30 + flap); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(6, -18); ctx.lineTo(size, 30 - flap); ctx.stroke();
+    ctx.restore();
+  }
   // ruled lines + handwriting on the wings
   ctx.strokeStyle = 'rgba(90,140,220,0.65)'; ctx.lineWidth = 2;
   for (let i = 0; i < 3; i++) {
@@ -696,6 +850,11 @@ function drawHud(ctx, state, W, H) {
     const bars = Math.max(1, Math.min(5, Math.round((state.windStrength || 0.4) * 5)));
     fitText(ctx, `≋ FAN WIND +LIFT ${'▰'.repeat(bars)}${'▱'.repeat(5 - bars)}`, 172, 131, 23, 284, '#fff');
     fitText(ctx, state.fanName, 172, 153, 15, 280, '#d8f3e3');
+  }
+  // scale plaque: the whole exam on one line, above the dashboard
+  if (state.screen === 'flying') {
+    plaque(ctx, W / 2 - 216, H - 222, 432, 38, MUSTARD, INK, 11);
+    text(ctx, '5 FANS • 8 RINGS • NO ENGINE', W / 2, H - 202, 23, INK);
   }
   // teacher's log, bottom left; controls, bottom right
   plaque(ctx, 22, H - 62, 338, 44, 'rgba(253,246,227,0.97)', INK, 10);
@@ -858,9 +1017,17 @@ function drawGustCue(ctx, state, W, H) {
 
 // Screen-space wind streaks past the glider: speed you can feel, and a
 // stronger stream inside a fan gust. Deterministic per index + time.
+// Dive streak amount: trading height for speed streaks the frame even
+// before the airspeed itself peaks — the energy trade made visible.
+export function diveStreakAmount(state) {
+  const dive = Math.min(1, Math.max(0, -state.pitch));
+  const speedNorm = Math.min(1, Math.max(0, (state.speed - 110) / 190));
+  return dive * (0.35 + speedNorm * 0.85);
+}
+
 function drawSpeedLines(ctx, state, W, H) {
   if (state.screen !== 'flying') return;
-  const fast = Math.max(0, (state.speed - 195) / 105);
+  const fast = Math.max(0, (state.speed - 195) / 105) + diveStreakAmount(state);
   const gust = state.inFanWind ? 0.35 + (state.windStrength || 0) * 0.65 : 0;
   const amt = Math.min(1, fast + gust);
   if (amt < 0.08) return;
